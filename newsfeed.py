@@ -3,16 +3,9 @@
 """
 NewsFeed
 
-A Python/Tk RSS/RDF/Atom news aggregator. See included README.html for documentation.
-
-Martin Doege, 2013-12-18
-
 """
 
-__author__    = "Martin C. Doege (mdoege@compuserve.com)"
-__copyright__ = "Copyright 2004-2013, Martin C. Doege"
-__license__   = "GPL"
-__version__   = "3.1"
+__author__    = "Leandro Lourenco (leandro@parallaxis.com.br)"
 
 import sys
 assert sys.version >= '3.3', "This program does not work with older versions of Python.\
