@@ -21,16 +21,10 @@ from html.parser import HTMLParser
 import pdb
 import feedparser, rssfinder, dlthreads
 import xmltodict
+from boto3 import session
 
 
 newsfeeds = []
-
-initial = [
-  ("g1 economia",           "http://g1.globo.com/dynamo/economia/rss2.xml",                        60, 86400),
-  ("Valor",         "http://valor.com.br/rss"),
-  ("Folha",       "http://feeds.folha.uol.com.br/emcimadahora/rss091.xml",                         60, 86400),
-  ("Jornal do Brasil - RS",           "http://jb.com.br/noticias/rss.xml")
-]
 
 new_data = {}		# global hash for freshly-downloaded feed content
 
@@ -89,6 +83,13 @@ class ContentItem:
 		"Does the item have an enclosure attached?"
 		try: return s.enclosure != []
 		except: return False
+
+	def print_values(s):
+		print('title = {0}'.format(s.get_title()))
+		print('descr = {0}'.format(s.get_descr()))
+		print('date = {0}'.format(s.get_date()))
+		print('link = {0}'.format(s.get_link()))
+		print('fromfeed = {0}'.format(s.get_fromfeed()))
 
 class NewsWire:
 	"A channel class that stores its content in s.contents"
@@ -215,7 +216,7 @@ class NewsWire:
 				
 				descr = ( item.get('description', "") or
 					     s._get_atom(item.get('content', "")) or
-					     item.get('summary', "") or '')
+					     item.get('summary', "") or 'Sem descrição')
 				title = item.get('title', re.sub("<.*?>", "", descr))
 				hash = gethash(title, descr)
 				if hash not in list(s.headlines.keys()):
@@ -237,6 +238,12 @@ class NewsWire:
 
 		return len(newcontent)
 
+def is_existent_feed(newsfeeds, i):
+	for n in newsfeeds:
+		if (n.get_name() == i['name']['S']):
+			return True
+	return False
+
 
 def add_feeds(obj):
 	"Accept a list of tuples and add them to the global newsfeed pool."
@@ -244,9 +251,8 @@ def add_feeds(obj):
 
 	for i in obj:
 		try:
-			if len(i) > 2: newsfeeds.append(NewsWire(i[1], name=i[0],
-						refresh = i[2], expire = i[3]))
-			else: newsfeeds.append(NewsWire(i[1], name=i[0]))
+			if (not is_existent_feed(newsfeeds, i)):
+				newsfeeds.append(NewsWire(i['link']['S'], name=i['name']['S']))
 		except IOError:
 			print("Error: Could not find a suitable newsfeed.")
 
@@ -337,17 +343,44 @@ def title_caps(t):
 	for i in words: t = t.replace(" %s " % i.title(), " %s " % i)
 	return t
 
+def get_sources(dynamodb):
+	result = dynamodb.scan(table_name='news_source')
+	return result['Items']
+
+
+	# return [
+	#   ("g1 economia",           "http://g1.globo.com/dynamo/economia/rss2.xml",                        60, 86400),
+	#   ("Valor",         "http://valor.com.br/rss"),
+	#   ("Folha",       "http://feeds.folha.uol.com.br/emcimadahora/rss091.xml",                         60, 86400),
+	#   ("Jornal do Brasil - RS",           "http://jb.com.br/noticias/rss.xml")
+	# ]
+
+def saveNewsEntry(c, dynamodb):
+	news_insert = {'link': {'S': c.get_link()}, \
+	'source': {'S': c.get_fromfeed()}, \
+	'title': {'S': c.get_title()}, \
+	'description': {'S': c.get_descr()}, \
+	'date': {'N': str(time.mktime(time.strptime(c.get_date(), '%Y-%m-%d %H:%M')))} \
+	}
+
+	#print(news_insert)
+	dynamodb.put_item(table_name='news', item=news_insert)
+	time.sleep(2)
 
 
 def main():
 	"Main Program. Start either textual or graphical interface."
+
+	dynamodb = session.connect_to('dynamodb', region_name='sa-east-1')
+
 	dlthreads.start()
-	for i in initial:
-		dlthreads.urlq.put_nowait(i[1])
+	sources = get_sources(dynamodb)
+	for i in sources:
+		dlthreads.urlq.put_nowait(i['link']['S'])
 
 	time.sleep(1)
 
-	add_feeds(initial)
+	add_feeds(sources)
 
 	start = time.time()
 
@@ -355,8 +388,10 @@ def main():
 		if (time.time() - start) > 60*5:
 			print('filling dlthreads')
 			start = time.time()
-			for i in initial:
-				dlthreads.urlq.put_nowait(i[1])
+			sources = get_sources(dynamodb)
+			add_feeds(sources)
+			for i in sources:
+				dlthreads.urlq.put_nowait(i['link']['S'])
 
 		try:
 			rr = dlthreads.urlr.get_nowait()
@@ -372,12 +407,9 @@ def main():
 			if (newsfeeds[i].get_unread() > 0):
 				content = newsfeeds[i].read()
 				for c in content:
-					print('Jornal = {0}'.format(newsfeeds[i].get_name()))
-					print('title = {0}'.format(c.get_title()))
-					print('descr = {0}'.format(c.get_descr()))
-					print('date = {0}'.format(c.get_date()))
-					print('link = {0}'.format(c.get_link()))
-					print('fromfeed = {0}'.format(c.get_fromfeed()))
+					c.print_values()
+					saveNewsEntry(c, dynamodb)
+					
 
 
 if __name__ == '__main__':
