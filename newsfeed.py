@@ -22,6 +22,7 @@ import pdb
 import feedparser, rssfinder, dlthreads
 import xmltodict
 from boto3 import session
+import xml
 
 
 newsfeeds = []
@@ -40,8 +41,8 @@ class ContentItem:
 		s.unread    = True
 
 	def get_descr(s):
-		fieldValue = htmlrender(stripcontrol(s.descr)).strip()
-		fieldValue = re.sub("<.*?>", "", fieldValue)
+		fieldValue = re.sub("<.*?>", "", s.descr)
+		fieldValue = htmlrender(stripcontrol(fieldValue)).strip()
 		if fieldValue == fieldValue.upper(): fieldValue = title_caps(fieldValue)
 		fieldValue = [x for x in fieldValue.split() if x not in ('{/', '{[', ']}')]
 		return ' '.join(fieldValue)
@@ -60,8 +61,8 @@ class ContentItem:
 
 	def get_p_title(s):
 		"Return textbox title of item."
-		fieldValue = htmlrender(stripcontrol(s.title)).strip()
-		fieldValue = re.sub("<.*?>", "", fieldValue)
+		fieldValue = re.sub("<.*?>", "", s.title)
+		fieldValue = htmlrender(stripcontrol(fieldValue)).strip()
 		if fieldValue == fieldValue.upper(): fieldValue = title_caps(fieldValue)
 		fieldValue = [x for x in fieldValue.split() if x not in ('{/', '{[', ']}')]
 		return ' '.join(fieldValue)
@@ -91,10 +92,13 @@ class ContentItem:
 		print('link = {0}'.format(s.get_link()))
 		print('fromfeed = {0}'.format(s.get_fromfeed()))
 
+	def is_valid(s):
+		return (s.get_title() and s.get_descr() and s.get_date() and s.get_link() and s.get_fromfeed())
+
 class NewsWire:
 	"A channel class that stores its content in s.contents"
 	def __init__(s, url = "", name = "", homeurl = "",
-			refresh = 5, expire = 1000):
+			refresh = 5, expire = 60*30):
 		if url == "": raise IOError
 		s.url        = url
 		s.name       = name
@@ -199,9 +203,14 @@ class NewsWire:
 			else: s.failed = False
 			if not rawhtml: return 0
 
-			result = xmltodict.parse(rawhtml)
-			#print(result)
-
+			try:
+				result = xmltodict.parse(rawhtml)
+			except xml.parsers.expat.ExpatError:
+				s.failed = True
+				return 0
+			if (not result.get('rss')):
+				s.failed = True
+				return 0
 			s.title  = result['rss']['channel'].get('title', "").strip()
 			if s.name[0] == '?' and s.title: s.name = s.title
 			s.date   = (result['rss']['channel'].get('modified',
@@ -216,7 +225,7 @@ class NewsWire:
 				
 				descr = ( item.get('description', "") or
 					     s._get_atom(item.get('content', "")) or
-					     item.get('summary', "") or 'Sem descrição')
+					     item.get('summary', "") or "Sem descrição")
 				title = item.get('title', re.sub("<.*?>", "", descr))
 				hash = gethash(title, descr)
 				if hash not in list(s.headlines.keys()):
@@ -251,7 +260,7 @@ def add_feeds(obj):
 
 	for i in obj:
 		try:
-			if (not is_existent_feed(newsfeeds, i)):
+			if (not is_existent_feed(newsfeeds, i) and 'link' in i):
 				newsfeeds.append(NewsWire(i['link']['S'], name=i['name']['S']))
 		except IOError:
 			print("Error: Could not find a suitable newsfeed.")
@@ -347,14 +356,6 @@ def get_sources(dynamodb):
 	result = dynamodb.scan(table_name='news_source')
 	return result['Items']
 
-
-	# return [
-	#   ("g1 economia",           "http://g1.globo.com/dynamo/economia/rss2.xml",                        60, 86400),
-	#   ("Valor",         "http://valor.com.br/rss"),
-	#   ("Folha",       "http://feeds.folha.uol.com.br/emcimadahora/rss091.xml",                         60, 86400),
-	#   ("Jornal do Brasil - RS",           "http://jb.com.br/noticias/rss.xml")
-	# ]
-
 def saveNewsEntry(c, dynamodb):
 	news_insert = {'link': {'S': c.get_link()}, \
 	'source': {'S': c.get_fromfeed()}, \
@@ -365,7 +366,7 @@ def saveNewsEntry(c, dynamodb):
 
 	#print(news_insert)
 	dynamodb.put_item(table_name='news', item=news_insert)
-	time.sleep(2)
+	time.sleep(0.2)
 
 
 def main():
@@ -376,7 +377,8 @@ def main():
 	dlthreads.start()
 	sources = get_sources(dynamodb)
 	for i in sources:
-		dlthreads.urlq.put_nowait(i['link']['S'])
+		if 'link' in i: #Research doesn't have link attribute
+			dlthreads.urlq.put_nowait(i['link']['S'])
 
 	time.sleep(1)
 
@@ -385,8 +387,8 @@ def main():
 	start = time.time()
 
 	while (True):
-		if (time.time() - start) > 60*5:
-			print('filling dlthreads')
+		if (time.time() - start) > 60*1:
+			print('refreshing news')
 			start = time.time()
 			sources = get_sources(dynamodb)
 			add_feeds(sources)
@@ -408,7 +410,10 @@ def main():
 				content = newsfeeds[i].read()
 				for c in content:
 					c.print_values()
-					saveNewsEntry(c, dynamodb)
+					if (c.is_valid()):
+						saveNewsEntry(c, dynamodb)
+					else:
+						print('Notícia acima não é valida!!!')
 					
 
 

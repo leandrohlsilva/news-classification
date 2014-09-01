@@ -157,8 +157,13 @@ def isFeed(uri):
     protocol = urllib.parse.urlparse(uri)
     if protocol[0] not in ('http', 'https'): return 0
     data = urllib.request.urlopen(uri).read()
-    #encoding='cp1252'
-    data = str(data, encoding='utf-8')
+    try:
+        data = str(data, encoding='cp1252')
+    except UnicodeDecodeError:
+        try:
+            data = str(data, encoding='utf-8')
+        except UnicodeDecodeError:
+            pass
     return couldBeFeedData(data)
 
 def sortFeeds(feed1Info, feed2Info):
@@ -180,7 +185,13 @@ def getFeedsFromSyndic8(uri):
 def getFeeds(uri, querySyndic8=0):
     fulluri = makeFullURI(uri)
     data = urllib.request.urlopen(fulluri).read()
-    data = str(data, encoding='utf-8')
+    try:
+        data = str(data, encoding='cp1252')
+    except UnicodeDecodeError:
+        try:
+            data = str(data, encoding='utf-8')
+        except UnicodeDecodeError:
+            pass
     # is this already a feed?
     if couldBeFeedData(data):
         return [fulluri]

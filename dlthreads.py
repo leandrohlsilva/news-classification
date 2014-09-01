@@ -31,7 +31,7 @@ def get_content_unicode(url):
 	
 def start():
 	global num_worker_threads, urlq, urlr, new_data, program_run, ti
-	num_w = 4		# number of download processes
+	num_w = 1		# number of download processes
 	urlq = Queue()		# query queue
 	urlr = Queue()		# result queue
 
