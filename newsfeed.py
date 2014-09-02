@@ -393,7 +393,8 @@ def main():
 			sources = get_sources(dynamodb)
 			add_feeds(sources)
 			for i in sources:
-				dlthreads.urlq.put_nowait(i['link']['S'])
+				if 'link' in i:
+					dlthreads.urlq.put_nowait(i['link']['S'])
 
 		try:
 			rr = dlthreads.urlr.get_nowait()
