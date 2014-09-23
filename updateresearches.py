@@ -55,7 +55,7 @@ def update_researches_model(researches):
 	for research in researches:
 		instances = {}
 		#load all cases
-		cases = dynamodb.query(table_name='news', index_name='source-date-index', key_conditions={'source': {'AttributeValueList': [{'S': research['name']['S']}], 'ComparisonOperator': 'EQ'}}, scan_index_forward=False)
+		cases = dynamodb.query(table_name='news_classified', index_name='source-date-index', key_conditions={'source': {'AttributeValueList': [{'S': research['name']['S']}], 'ComparisonOperator': 'EQ'}}, scan_index_forward=False)
 		cases = cases['Items']
 		for c in cases:
 			if 'real_label' in c:
@@ -88,6 +88,7 @@ def get_unclassfied_news(sources):
 
 def duplicate_entry_save_predictions(case):
 	dynamodb.put_item(table_name='news', item=case)
+	dynamodb.put_item(table_name='news_classified', item=case)
 
 def flag_as_seen(case, researchName):
 	case['classified_by']['SS'].append(researchName)
