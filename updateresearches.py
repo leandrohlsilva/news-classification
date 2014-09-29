@@ -65,9 +65,10 @@ def update_researches_model(researches):
 				instances[c['real_label']['S']].append(c['title']['S'] + ' ' + c['description']['S'])
 		# Use str.split to extract features/events/words from the corpus and build
 		# the model.
-		model = Bayes.extract_events_odds(instances, str.split)
-		research['model'] = model
-		research['instances'] = instances
+		if (instances):
+			model = Bayes.extract_events_odds(instances, str.split)
+			research['model'] = model
+			research['instances'] = instances
 
 		for key in instances:
 			print("{} Instances size: {}".format(key, len(instances[key])))
@@ -95,31 +96,32 @@ def flag_as_seen(case, researchName):
 	dynamodb.update_item(table_name='news', key={'link': case['link']}, AttributeUpdates={'classified_by': case['classified_by']})
 
 def classify_news(unclassified, research):
-	for case in unclassified:
-		original_case = case.copy()
-		original_link = case['link']['S']
-		original_case['classified_by'] = original_case.get('classified_by', {'SS': []})
-		#Calculate probabilities for only unseen cases
-		if research['name']['S'] not in original_case['classified_by']['SS']:
-			instance = simplify_text(case['title']['S'] + ' ' + case['description']['S'])
-			#instance = simplify_text(case['title']['S'])
+	if (research.get('model')):
+		for case in unclassified:
+			original_case = case.copy()
+			original_link = case['link']['S']
+			original_case['classified_by'] = original_case.get('classified_by', {'SS': []})
+			#Calculate probabilities for only unseen cases
+			if research['name']['S'] not in original_case['classified_by']['SS']:
+				instance = simplify_text(case['title']['S'] + ' ' + case['description']['S'])
+				#instance = simplify_text(case['title']['S'])
 
 
 
-			research['bayes'] = classify(instance, research['instances'])
+				research['bayes'] = classify(instance, research['instances'])
 
-			print(instance)
-			most_likely = research['bayes'].most_likely()
-			print('{}: {}'.format(most_likely, research['bayes'][most_likely]))
+				print(instance)
+				most_likely = research['bayes'].most_likely()
+				print('{}: {}'.format(most_likely, research['bayes'][most_likely]))
 
-			case['link']['S'] = case['link']['S'] + '?' + research['name']['S']
-			case['source']['S'] = research['name']['S']
-			case['pred_label'] = {'S': most_likely}
-			case['pred_prob'] = {'N': str(research['bayes'][most_likely])}
-			duplicate_entry_save_predictions(case)
-			original_case['link']['S'] = original_link
-			flag_as_seen(original_case, research['name']['S'])
-		#print(classify(instance, research['instances']))
+				case['link']['S'] = case['link']['S'] + '?' + research['name']['S']
+				case['source']['S'] = research['name']['S']
+				case['pred_label'] = {'S': most_likely}
+				case['pred_prob'] = {'N': str(research['bayes'][most_likely])}
+				duplicate_entry_save_predictions(case)
+				original_case['link']['S'] = original_link
+				flag_as_seen(original_case, research['name']['S'])
+			#print(classify(instance, research['instances']))
 
 def main():
 	
